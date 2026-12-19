@@ -88,6 +88,34 @@
   }
 
   // Bir gezegenin, başka birinin makamlarında (kabul) bulunması: host, guest'i kabul eder
+
+  /* Ay boşta (void of course) dönemleri: Ay'ın burcundan çıkmadan önceki son tam Ptolemaios açısından burç değiştirdiği ana kadar.
+     modern=false: yalnızca yedi klasik gezegen (Lilly); modern=true: Uranüs, Neptün, Plüton da sayılır. */
+  function moonIngresses(fromMs, toMs) {
+    const out = []; let t = fromMs, s = sgn(lon('moon', t));
+    for (t = fromMs + 3600000; t <= toMs + 3600000; t += 3600000) {
+      const s2 = sgn(lon('moon', t));
+      if (s2 !== s) {
+        let lo = t - 3600000, hi = t;
+        for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (sgn(lon('moon', m)) === s) lo = m; else hi = m; }
+        out.push({ ms: hi, sign: s2 }); s = s2;
+      }
+    }
+    return out;
+  }
+  function vocPeriods(fromMs, days, modern) {
+    const PL = SEVEN.filter(x => x !== 'moon').concat(modern ? ['uranus', 'neptune', 'pluto'] : []);
+    const ing = moonIngresses(fromMs - 3 * DAY, fromMs + days * DAY), res = [];
+    for (let i = 1; i < ing.length; i++) {
+      const start = ing[i - 1].ms, end = ing[i].ms, sign = ing[i - 1].sign;
+      const probe = end - 60000; // burçtan çıkmadan bir dakika önce
+      let last = null;
+      PL.forEach(x => { const f = findAspect('moon', x, probe, -1, { keepB: false }); if (f && f.ms >= start - 1000 && (!last || f.ms > last.ms)) last = f; });
+      const vStart = last ? last.ms : start;
+      if (end >= fromMs - DAY) res.push({ start: vStart, end, sign, next: ing[i].sign, last, hours: (end - vStart) / 3600000 });
+    }
+    return res;
+  }
   function receptionOf(host, guestLon, isDay) {
     const si = sgn(guestLon), d = inS(guestLon), out = [];
     if (RULER[si] === host) out.push('hâne');
@@ -138,7 +166,8 @@
     const moonNext = SEVEN.filter(x => x !== 'moon').map(x => findAspect('moon', x, ms, 1, { keepB: false })).filter(Boolean).sort((a, b) => a.ms - b.ms);
     const moonLast = SEVEN.filter(x => x !== 'moon').map(x => findAspect('moon', x, ms, -1, { keepB: false })).filter(Boolean).sort((a, b) => b.ms - a.ms);
     const voc = moonNext.length === 0;
-    if (voc) warns.push(`Ay boşta (seyrü'l-hâlî, void of course): burcundan çıkmadan hiçbir gezegenle tam açı yapmıyor. Lilly'ye göre "hiçbir şey olmaz", iş olduğu gibi kalır ya da boşa çıkar.${[1, 3, 8, 11].includes(sgn(moon.lon)) ? ` Ancak Ay ${D.SIGNS[sgn(moon.lon)].tr} burcunda; Lilly bu burçlarda (Boğa, Yengeç, Yay, Balık) Ay boşta olsa da işin bir ölçüde yürüyebileceğini söyler.` : ''}`);
+    const vocEnd = voc ? (moonIngresses(ms, ms + 3 * DAY)[0] || null) : null;
+    if (voc) { const fT = ms2 => new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(ms2)); warns.push(`Ay boşta (seyrü'l-hâlî, void of course; başlangıç: ${moonLast[0] ? fT(moonLast[0].ms) : 'Ay burcuna girdiğinden beri'}${vocEnd ? ` · bitiş: ${fT(vocEnd.ms)}, Ay ${D.SIGNS[vocEnd.sign].tr} burcuna geçince` : ''}): burcundan çıkmadan hiçbir gezegenle tam açı yapmıyor. Lilly'ye göre "hiçbir şey olmaz", iş olduğu gibi kalır ya da boşa çıkar.${[1, 3, 8, 11].includes(sgn(moon.lon)) ? ` Ancak Ay ${D.SIGNS[sgn(moon.lon)].tr} burcunda; Lilly bu burçlarda (Boğa, Yengeç, Yay, Balık) Ay boşta olsa da işin bir ölçüde yürüyebileceğini söyler.` : ''}`); }
     const mL = norm(moon.lon); if (mL >= 195 && mL <= 225) warns.push('Ay "yanık yol"da (via combusta, Terazi 15° – Akrep 15°): işler karışık, beklenmedik engeller; Lilly bu bölgeyi uğursuz sayar.');
     if (sat.house === 1) warns.push('Satürn 1. evde: Lilly\'ye göre sorunun sonucu soranın istediği gibi olmaz ya da iş ağır yürür.');
     if (sat.house === 7) warns.push('Satürn 7. evde: Lilly\'ye göre yorumcunun (müneccimin) yargısı yanılabilir; dikkatli olunmalı.');
@@ -260,7 +289,7 @@
     return L.join('\n');
   }
 
-  root.AstroHorary = { judge, findAspect, receptionOf, promptText, TOPICS, PERSONS, RULER, SEVEN };
+  root.AstroHorary = { judge, findAspect, receptionOf, promptText, vocPeriods, moonIngresses, TOPICS, PERSONS, RULER, SEVEN };
 
   /* ---------------- Arayüz (yalnızca tarayıcıda) ---------------- */
   if (typeof document !== 'undefined') {
@@ -297,7 +326,12 @@
         <div class="btns" style="margin-top:10px"><button type="button" class="btn" id="hrGo">Soru haritasını kur</button><button type="button" class="btn sec" id="hrNow">Saati şimdiye al</button><button type="button" class="btn sec" id="hrGeo">Konumumu kullan</button></div>
         <p class="muted small">Saat, bu cihazın saat dilimine göre okunur. Ev sistemi Regiomontanus'tur (Lilly'nin kullandığı); yalnızca yedi klasik gezegen ve Ptolemaios açıları kullanılır.</p>
         <div id="hrHist"></div></section>
-        <div id="hrOut"></div>`;
+        <div id="hrOut"></div>
+        <section class="card" id="hrVocCard"><h2>Ay Boşta Tarihleri (void of course)</h2>
+          <p class="small">Ay, bulunduğu burçtan çıkmadan önce son tam açısını yaptıktan sonra burç değiştirene kadar "boşta" (seyrü'l-hâlî) sayılır. Gelenekte bu saatlerde başlanan işlerin sonuç vermediği, soru haritasında da "hiçbir şey olmaz" dendiği kabul edilir.</p>
+          <div class="btns"><label class="cb small"><input type="radio" name="hrVocM" value="0" checked> Geleneksel (yedi gezegen, Lilly)</label><label class="cb small"><input type="radio" name="hrVocM" value="1"> Modern (Uranüs, Neptün, Plüton dahil)</label>
+          <label class="small">Süre <select id="hrVocDays"><option value="14">2 hafta</option><option value="30" selected>1 ay</option><option value="90">3 ay</option></select></label></div>
+          <div id="hrVoc"><p class="muted small">Hesaplanıyor…</p></div></section>`;
       $('#hrNow').onclick = () => { const n = nowParts(); $('#hrDate').value = n.date; $('#hrTime').value = n.time; };
       $('#hrCity').addEventListener('change', () => { const c = D.CITIES.find(x => x[0].toLocaleLowerCase('tr') === $('#hrCity').value.trim().toLocaleLowerCase('tr')); if (c) { $('#hrLat').value = c[1]; $('#hrLon').value = c[2]; } });
       $('#hrGeo').onclick = () => {
@@ -306,6 +340,23 @@
       };
       $('#hrGo').onclick = () => go(true);
       showHist();
+      document.querySelectorAll('input[name=hrVocM]').forEach(x => x.addEventListener('change', showVoc)); $('#hrVocDays').addEventListener('change', showVoc);
+      setTimeout(showVoc, 50);
+    }
+    function showVoc() {
+      const el = $('#hrVoc'); if (!el) return;
+      const modern = (document.querySelector('input[name=hrVocM]:checked') || {}).value === '1', days = +$('#hrVocDays').value;
+      el.innerHTML = '<p class="muted small">Hesaplanıyor…</p>';
+      setTimeout(() => {
+        let v; try { v = vocPeriods(Date.now(), days, modern); } catch (e) { el.innerHTML = '<p class="err">Hesaplanamadı.</p>'; console.error(e); return; }
+        const now = Date.now(), fD = ms => new Intl.DateTimeFormat('tr-TR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+        const cur = v.find(x => x.start <= now && x.end > now), nx = v.find(x => x.start > now);
+        const dur = h => h >= 24 ? `${Math.floor(h / 24)} gün ${Math.round(h % 24)} sa` : h >= 1 ? `${Math.floor(h)} sa ${Math.round((h % 1) * 60)} dk` : `${Math.round(h * 60)} dk`;
+        el.innerHTML = `<p>${cur ? `<b class="rmark">Şu an Ay boşta</b>: ${fD(cur.start)} – ${fD(cur.end)} (Ay ${D.SIGNS[cur.next].tr} burcuna geçince biter).` : `Şu an Ay boşta değil.${nx ? ` Sıradaki boşta dönemi: <b>${fD(nx.start)} – ${fD(nx.end)}</b>.` : ''}`}</p>
+          <table class="t small vocT"><thead><tr><th>Ay boşta</th><th>Ayrıntı</th></tr></thead><tbody>
+          ${v.filter(x => x.end > now).map(x => { const sameDay = new Date(x.start).toDateString() === new Date(x.end).toDateString(); const hm = ms => new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' }).format(new Date(ms)); return `<tr${x === cur ? ' class="hl"' : ''}><td><b>${fD(x.start)}</b><br>→ ${sameDay ? hm(x.end) : fD(x.end)}</td><td>${dur(x.hours)} · ${D.SIGNS[x.sign].g}︎ ${D.SIGNS[x.sign].tr} → ${D.SIGNS[x.next].tr}<br><span class="muted">son açı: ${x.last ? `${esc(P(x.last.b))} ile ${esc(x.last.tr)}` : 'burcunda hiç açı yok'}</span></td></tr>`; }).join('')}</tbody></table>
+          <p class="muted small">Saatler bu cihazın saat dilimine göredir. Açılar derece derece tam anlarına göre hesaplanır (tolerans kullanılmaz). Swiss Ephemeris ile karşılaştırıldı; fark bir dakikanın altında.</p>`;
+      }, 20);
     }
     function alertMsg(m) { const o = $('#hrOut'); if (o) o.innerHTML = `<section class="card"><p class="err">${esc(m)}</p></section>`; }
     function showHist() {

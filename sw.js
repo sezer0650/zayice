@@ -1,5 +1,5 @@
 /* Zâyiçe servis çalışanı: internetsiz çalışma ve güncelleme */
-const CACHE = 'zayice-930ad0e914';
+const CACHE = 'zayice-42c85f4a7e';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
